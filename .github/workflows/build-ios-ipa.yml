@@ -1,0 +1,70 @@
+name: Build iOS IPA (THAU PRO)
+
+on:
+  push:
+    branches: [ main ]
+    paths: [ ".github/workflows/build-ios-ipa.yml" ]
+  workflow_dispatch:
+    inputs:
+      version_tag:
+        description: "Version tag"
+        required: false
+        default: "v1.0.0"
+
+jobs:
+  build-unsigned-ipa:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unpack iOS source bundle if present
+        run: |
+          if [ -f thaupro-ios-src.zip ]; then
+            unzip -oq thaupro-ios-src.zip
+          fi
+          rm -rf ThauProIOS/www
+          mkdir -p ThauProIOS/www
+          cp index.html manifest.webmanifest sw.js ThauProIOS/www/
+          cp -R app ThauProIOS/www/app
+          cp -R icons ThauProIOS/www/icons
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ThauProIOS
+        run: xcodegen generate
+
+      - name: Build unsigned iOS app (arm64)
+        working-directory: ThauProIOS
+        run: |
+          xcodebuild \
+            -project ThauPro.xcodeproj \
+            -scheme ThauPro \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            ONLY_ACTIVE_ARCH=NO \
+            clean build
+
+      - name: Package .ipa
+        working-directory: ThauProIOS
+        run: |
+          TAG="${{ github.event.inputs.version_tag || 'v1.0.0' }}"
+          rm -rf ipa_out Payload
+          mkdir -p Payload ipa_out
+          cp -R build/Build/Products/Release-iphoneos/ThauPro.app Payload/
+          zip -qry "ipa_out/ThauPro-${TAG}-unsigned.ipa" Payload
+          ls -lh ipa_out/
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ThauPro-iOS-IPA
+          path: ThauProIOS/ipa_out/*.ipa
+          retention-days: 30
